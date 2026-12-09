@@ -3,73 +3,36 @@ name: alanstack-commit
 description: "Write Conventional Commits per Alan's rules: required scope, subject ≤50 chars, imperative mood, body only when why is non-obvious, no AI attribution or emoji. Use for 'commit', staging changes, or after coding work that needs a commit message."
 ---
 
-Write commits terse and exact. Conventional Commits with required scope. No fluff. Why over what.
-
-## Format
-
-```
-<type>(<scope>): <imperative summary>
-
-<body — only when "why" is non-obvious>
-
-<footer — only for BREAKING CHANGE notice or issue refs>
-```
+Conventional Commits, scope required. Why over what.
 
 ## Rules
 
-**Subject line:**
-- `<type>(<scope>): <imperative summary>`
-- **Always give a scope.** Use the touched package, monorepo workspace, or domain area.
-- Imperative present tense: `add`, `fix`, `migrate`, **not** `added`, `fixes`, `migrated`.
+**Subject:** `<type>(<scope>): <imperative summary>`
+- **Scope always.**
+- Imperative present: `add`, not `added`.
 - ≤ 50 chars total. No period.
-- Lowercase after the colon, unless quoting a proper noun, file path, or identifier.
+- Lowercase after colon, except proper nouns, paths, identifiers.
+- `style` is rare in Biome repos; `chore` = anything not user-observable.
 
-**Types:**
-- `feat` — new capability the user can call / observe
-- `fix` — corrects broken behavior
-- `refactor` — same behavior, better shape
-- `perf` — measurable speed/memory win
-- `docs` — `.md`, comments, JSDoc
-- `test` — only test files changed
-- `chore` — tooling, deps, ci, config (anything not user-observable)
-- `build` — build config / output / packaging
-- `ci` — `.github/workflows`, release infrastructure
-- `style` — whitespace/format only (rare in Biome repos)
-
-**Scope picking (in order of preference):**
+**Scope, by preference:**
 1. Touched package shortname: `result`, `codemod`, `eslint-plugin`, `core`, `storage`, `agent-tools`, `dashboard`, `mcp-server`
-2. Repo-wide infrastructure: `repo`, `deps`, `ci`, `docs`
-3. Feature/domain area (when the change cuts across packages): `auth`, `ingestion`, `graph`, `chat`
+2. Repo-wide infra: `repo`, `deps`, `ci`, `docs`
+3. Feature/domain area (cross-package change): `auth`, `ingestion`, `graph`, `chat`
 
-If a target repo's `commitlint.config.cjs` defines `scope-enum`, use only those scopes.
+Repo `commitlint.config.cjs` defines `scope-enum` → use only those scopes.
 
-**Body:**
-- Only when the "why" isn't obvious from the diff.
-- Plain prose, hard-wrap ≤ 100 cols (or per repo's commitlint config).
-- Bullets allowed for multi-point rationale.
-- Reference issue numbers as `Refs #123` or `Closes #123`.
+**Body:** only when "why" not obvious from diff. Hard-wrap ≤ 100 cols (or per repo commitlint). Issues: `Refs #123` or `Closes #123`.
 
-**Footer:**
-- `BREAKING CHANGE: <what now breaks + migration>` when applicable.
-- Issue trailers (`Refs`, `Closes`).
-- **Never** `Co-Authored-By: <bot>`, **never** `🤖 Generated with …`, **never** any tool/agent attribution.
+**Footer:** `BREAKING CHANGE: <what now breaks + migration>` when applicable. **Never** `Co-Authored-By: <bot>`, `🤖 Generated with …`, or any tool/agent attribution.
 
-## What NOT to include
+## Never include
 
-- Emoji in subject or body (target repo convention overrides only when commitlint config requires `gitmoji`).
-- "WIP" — squash before committing.
-- "address review comments" / "fix tests" without scope. Make these specific: `fix(result): widen andThen accept Result|ResultAsync returns`.
-- AI co-author lines.
-- Marketing language: "powerful", "robust", "comprehensive".
+- Emoji (unless commitlint requires `gitmoji`).
+- "WIP" — squash first.
+- Vague "address review comments" / "fix tests". Be specific: `fix(result): widen andThen accept Result|ResultAsync returns`.
+- Marketing words: "powerful", "robust", "comprehensive".
 
-## Good examples
-
-```
-feat(result): widen andThen for ResultAsync
-
-Lets callers swap a Result-returning callback for a ResultAsync without
-splitting the chain. Aligns inference with neverthrow's signature.
-```
+## Example
 
 ```
 fix(codemod): rewrite dynamic import() specifiers
@@ -79,61 +42,14 @@ Bun-style `await import("x")` is the actual call site in lazy-loaded
 package entrypoints.
 ```
 
-```
-refactor(storage): match ArtifactStatus union
-
-No behavior change. Adds exhaustiveness guarantee — next status variant
-will be a typecheck error rather than a runtime "unhandled" fallthrough.
-```
-
-```
-chore(repo): initialize @onrails monorepo
-```
-
-```
-docs(result): add compat surface migration table
-```
-
-## Bad examples
-
-```
-update stuff               ❌ no type, no scope, no detail
-fix: bug                   ❌ no scope, no detail, no "why"
-feat: 🚀 super fast API    ❌ emoji, marketing language
-feat(result): added support for Map → Set conversion   ❌ past tense
-WIP                        ❌
-fix tests                  ❌ no scope; what tests? why broken?
-```
-
-```
-fix(result): andThen
-
-Co-Authored-By: <ai-bot>
-🤖 Generated with <some-ai-tool>
-```
-❌ Agent/AI attribution, footer noise.
-
 ## Multi-package change
 
-When one logical change spans multiple packages (e.g. an API contract change):
-
-```
-feat(result): expose isOk/isErr as type predicates
-feat(codemod): rewrite isOk/isErr to predicates
-```
-
-Two commits, one per package. Easier to revert, easier for release-please to bump per-package versions.
-
-Don't combine unrelated changes under one commit; split them.
+One logical change across packages → one commit per package (`feat(result): …`, `feat(codemod): …`). Easier revert; release-please bumps per package. Unrelated changes → separate commits.
 
 ## Workflow
 
-1. Run `git config user.email`. In a personal public repo it must be your personal address, not a work address. Set it for the repo with `git config user.email <address>`, not `--global`.
-2. `git status --short` — see what's staged.
-3. `git diff --staged` — read the actual diff, not what you remember writing.
-4. Pick scope from the touched package(s).
-5. Subject in imperative present, ≤ 50 chars.
-6. Body only if "why" is non-obvious.
-7. **Never** `--no-verify`, **never** `--no-gpg-sign`, **never** `-c commit.gpgsign=false` unless the user explicitly asked.
+1. `git config user.email`. Personal public repo → personal address, not work. Set per repo, not `--global`.
+2. Read `git diff --staged`, not memory.
+3. **Never** `--no-verify`, `--no-gpg-sign`, or `-c commit.gpgsign=false` unless user explicitly asked.
 
 Principles: call the Skill tool with "alanstack".
