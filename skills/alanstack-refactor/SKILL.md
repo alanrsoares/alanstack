@@ -1,17 +1,9 @@
 ---
 name: alanstack-refactor
-description: "Apply Alan's canonical TypeScript refactors: Promise<Result> → ResultAsync, switch chains → ts-pattern, null checks → Maybe, throws → Result, untyped IO → Zod, inline object types → named types. Use for 'refactor this', 'tighten this', or a review's recommended refactor move."
+description: "Apply Alan's canonical TypeScript refactors: Promise<Result> → ResultAsync, switch → ts-pattern, null checks → Maybe, throws → Result, untyped IO → Zod. Use for 'refactor this', 'tighten this', or a review's refactor move."
 ---
 
-Apply Alan's canonical refactors. Make one move at a time. Show the diff. Run the repo's tests to verify that the behavior did not change.
-
-## Operating loop
-
-1. **Read first.** `AGENTS.md`, relevant `package.json` scripts, neighboring code. Repo conventions override these defaults.
-2. **One refactor per change.** Don't mix a `ts-pattern` migration with a `Maybe` introduction in the same edit.
-3. **Smallest coherent change.** If the move only touches one function, don't restructure the file.
-4. **Verify.** Run lint + typecheck + the narrowest relevant test. Broaden when the refactor touches shared behavior.
-5. **No drive-by edits.** A refactor doesn't need surrounding cleanup. Skip the formatting churn.
+Apply canonical refactors. One move per change: no `ts-pattern` migration mixed with `Maybe` introduction. No drive-by cleanup or formatting churn. Repo conventions override these defaults.
 
 ## Canonical moves
 
@@ -33,7 +25,7 @@ Apply Alan's canonical refactors. Make one move at a time. Show the diff. Run th
 + }
 ```
 
-Callers chain with `.andThen` / `.map` / `.mapErr`. No `await` until the boundary.
+Callers chain `.andThen` / `.map` / `.mapErr`. No `await` until boundary.
 
 ### switch / if-chain over owned union → ts-pattern .exhaustive()
 
@@ -41,19 +33,13 @@ Callers chain with `.andThen` / `.map` / `.mapErr`. No `await` until the boundar
 - switch (event.type) {
 -   case "message":   return renderMessage(event);
 -   case "tool-call": return renderToolCall(event);
--   case "error":     return renderError(event);
 -   default: throw new Error(`unhandled: ${event.type}`);
 - }
 + return match(event)
 +   .with({ type: "message" },   renderMessage)
 +   .with({ type: "tool-call" }, renderToolCall)
-+   .with({ type: "error" },     renderError)
 +   .exhaustive();
 ```
-
-Use `.otherwise()` only when the union is external/open and a fallback is intentional.
-
-Do **not** apply this to two-branch `if` checks, simple booleans, or guard clauses.
 
 ### Repeated null checks → Maybe<T>
 
@@ -67,7 +53,7 @@ Do **not** apply this to two-branch `if` checks, simple booleans, or guard claus
 +   .match({ some: mapRow, none: () => null });
 ```
 
-Or, when absence becomes a failure at the next boundary:
+Absence becomes failure at next boundary:
 
 ```diff
 - if (row == null) throw new NotFoundError(id);
@@ -76,7 +62,7 @@ Or, when absence becomes a failure at the next boundary:
 
 ### Throws in business logic → boundary-wrapped Result
 
-Put throws **only** inside the wrapper that produces a Result. A hidden throw inside `service.ts` / `handler.ts` breaks the quality bar.
+Throws **only** inside the wrapper that produces a Result.
 
 ```diff
 - export function parseConfig(raw: string): Config {
@@ -93,94 +79,29 @@ Put throws **only** inside the wrapper that produces a Result. A hidden throw in
 + }
 ```
 
-The schema types `parsed.data`. Do not cast.
+Schema types `parsed.data`. No cast.
 
-### Untyped IO → Zod parse at the boundary
+### Other moves
 
-```diff
-- app.post("/orders", async (req) => {
--   const body = await req.json();
--   return createOrder(body.userId, body.items);
-- });
-+ const CreateOrderBody = z.object({
-+   userId: z.string().uuid(),
-+   items:  z.array(z.object({ sku: z.string(), qty: z.number().int().positive() })).min(1),
-+ });
-+ app.post("/orders", async (req) => {
-+   const parsed = CreateOrderBody.safeParse(await req.json());
-+   if (!parsed.success) return badRequest(parsed.error);
-+   return createOrder(parsed.data.userId, parsed.data.items);
-+ });
-```
+- **Untyped IO → Zod `safeParse` at boundary.** Every external surface: HTTP body, RPC payload, DB row → API mapping, file read, `process.env`, CLI arg.
+- **Inline object type → named `type`** when shape repeats or sits in public signature. Single private call site is fine inline.
+- **IIFE / immediate curried call → named helper** or intermediate value.
+- **switch chain → `Record<Command, () => …>` dispatch table** when every key known and each branch is a call. Matching on shape or need exhaustiveness → `ts-pattern`.
 
-Apply at every external surface: HTTP body, RPC payload, DB row → API mapping, file read, `process.env`, CLI arg.
+## Never
 
-### Inline anonymous object types → named type
+- Never convert `Maybe.none()` to a throw. Absence is failure → convert to `Result` first.
+- No `Maybe` for one isolated `??` fallback.
+- No `ts-pattern` for `if (x == null)`, two-branch booleans, guard clauses.
+- Never replace a `class` with methods by tagged union when repo's other domain classes are also classes.
+- Never `await` a `ResultAsync` only to re-wrap. Chain `.andThen` to outermost boundary.
 
-```diff
-- function fetch(input: { url: string; signal?: AbortSignal; retries?: number }) {
-+ type FetchInput = { url: string; signal?: AbortSignal; retries?: number };
-+ function fetch(input: FetchInput) {
-```
+## Scaling beyond hand-editing
 
-Extract when the shape repeats or appears in a public signature. Inline objects in a single private call site are fine.
-
-### IIFE / immediate curried call → named helper
-
-```diff
-- const handler = ((map) => (cmd: string) => map[cmd]?.() ?? unknown(cmd))({
--   ping: () => "pong",
--   flush: () => flushAll(),
-- });
-+ const commands: Record<string, () => string> = {
-+   ping: () => "pong",
-+   flush: () => flushAll(),
-+ };
-+ const handler = (cmd: string) => commands[cmd]?.() ?? unknown(cmd);
-```
-
-### Branching: switch chain → dispatch table
-
-When every key is known and each branch is a function call:
-
-```diff
-- switch (cmd) {
--   case "ping":  return ping();
--   case "flush": return flush();
--   case "stop":  return stop();
-- }
-+ const handlers: Record<Command, () => ResultAsync<void, Error>> = {
-+   ping, flush, stop,
-+ };
-+ return handlers[cmd]();
-```
-
-Use `ts-pattern` instead when matching on shape (not key) or when you want exhaustiveness over a tagged union.
-
-## Boundaries — don't do these
-
-- Don't convert `Maybe.none()` to throw; if absence is a failure, convert to `Result` first.
-- Don't introduce `Maybe` for one isolated `??` fallback. Keep it as `??`.
-- Don't introduce `ts-pattern` for `if (x == null)` or two-branch booleans.
-- Keep a `class` that has methods. Do not replace it with a tagged union if the other domain classes in the repo are also classes.
-- Don't `await` a `ResultAsync` only to re-wrap. Chain with `.andThen` until the outermost boundary.
-
-## Scaling a move beyond hand-editing
-
-If a canonical move recurs in more than a few files, do not edit each file by hand. Call the Skill tool with "alanstack" and read its gritql-plugins reference. A GritQL Biome plugin keeps a rule enforced. A codemod rewrites the whole repo one time. The same verification bar applies to both.
+Move recurs in more than a few files → call the Skill tool with "alanstack", read its gritql-plugins reference. Same verification bar.
 
 ## Verification
 
-After each move:
-
-```bash
-bun run --filter <pkg> typecheck
-bun run --filter <pkg> lint
-bun test <path/to/spec>
-```
-
-If the refactor touches a shared module, broaden to `bun typecheck && bun lint && bun test` from the repo root.
-
-For a pure refactor, prove that the behavior did not change: run the existing test suite. If no test covers the path, first add a `.spec.ts` for the before-state. Then refactor.
+Pure refactor: prove behavior unchanged with existing suite. No test covers path → first add `.spec.ts` for before-state, then refactor. Run sequence: call the Skill tool with "alanstack-qa".
 
 Principles: call the Skill tool with "alanstack".
